@@ -306,26 +306,39 @@ def test_drop_duplicates_pyarrow_large_integers_with_na(values, dtype, keep):
     tm.assert_series_equal(ser.drop_duplicates(keep=keep), ser[~expected_dup])
 
 
-def test_drop_duplicates_pyarrow_temporal_ns_with_na():
+@pytest.mark.parametrize("keep", ["first", "last", False])
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        "timestamp[ns][pyarrow]",
+        "timestamp[ns, UTC][pyarrow]",
+        "duration[ns][pyarrow]",
+    ],
+)
+def test_drop_duplicates_pyarrow_temporal_ns_with_na(dtype, keep):
     # GH#73188 timestamp/duration duplicated used the same integer conversion
     pytest.importorskip("pyarrow")
-    ts = pd.Series(
-        [
-            pd.Timestamp("2020-01-01"),
-            pd.Timestamp("2020-01-01") + pd.Timedelta(1, unit="ns"),
+    if dtype.startswith("duration"):
+        values = [
+            pd.Timedelta(2**53, unit="ns"),
+            pd.Timedelta(2**53 + 1, unit="ns"),
+            pd.Timedelta(2**53, unit="ns"),
             pd.NaT,
-        ],
-        dtype="timestamp[ns][pyarrow]",
-    )
-    tm.assert_series_equal(ts.drop_duplicates(), ts)
-    tm.assert_series_equal(ts.duplicated(), pd.Series([False, False, False]))
+        ]
+        oracle_dtype = "timedelta64[ns]"
+    else:
+        start = pd.Timestamp("2020-01-01")
+        values = [start, start + pd.Timedelta(1, unit="ns"), start, pd.NaT]
+        oracle_dtype = (
+            "datetime64[ns]"
+            if dtype == "timestamp[ns][pyarrow]"
+            else "datetime64[ns, UTC]"
+        )
 
-    td = pd.Series(
-        [pd.Timedelta(2**53, unit="ns"), pd.Timedelta(2**53 + 1, unit="ns"), pd.NaT],
-        dtype="duration[ns][pyarrow]",
-    )
-    tm.assert_series_equal(td.drop_duplicates(), td)
-    tm.assert_series_equal(td.duplicated(), pd.Series([False, False, False]))
+    ser = pd.Series(values, dtype=dtype)
+    expected_dup = pd.Series(values, dtype=oracle_dtype).duplicated(keep=keep)
+    tm.assert_series_equal(ser.duplicated(keep=keep), expected_dup)
+    tm.assert_series_equal(ser.drop_duplicates(keep=keep), ser[~expected_dup])
 
 
 def test_drop_duplicates_inplace_depr():

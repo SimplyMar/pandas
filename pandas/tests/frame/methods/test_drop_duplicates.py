@@ -561,6 +561,41 @@ def test_drop_duplicates_pyarrow_large_integers_with_na(values, dtype, keep):
     )
 
 
+@pytest.mark.parametrize("keep", ["first", "last", False])
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        "timestamp[ns][pyarrow]",
+        "timestamp[ns, UTC][pyarrow]",
+        "duration[ns][pyarrow]",
+    ],
+)
+def test_drop_duplicates_pyarrow_temporal_ns_with_na(dtype, keep):
+    # GH#73188 timestamp/duration duplicated used the same integer conversion
+    pytest.importorskip("pyarrow")
+    if dtype.startswith("duration"):
+        values = [
+            pd.Timedelta(2**53, unit="ns"),
+            pd.Timedelta(2**53 + 1, unit="ns"),
+            pd.Timedelta(2**53, unit="ns"),
+            pd.NaT,
+        ]
+        oracle_dtype = "timedelta64[ns]"
+    else:
+        start = pd.Timestamp("2020-01-01")
+        values = [start, start + pd.Timedelta(1, unit="ns"), start, pd.NaT]
+        oracle_dtype = (
+            "datetime64[ns]"
+            if dtype == "timestamp[ns][pyarrow]"
+            else "datetime64[ns, UTC]"
+        )
+
+    df = pd.DataFrame({"A": pd.Series(values, dtype=dtype)})
+    expected_mask = pd.Series(values, dtype=oracle_dtype).duplicated(keep=keep)
+    tm.assert_series_equal(df.duplicated(keep=keep), expected_mask)
+    tm.assert_frame_equal(df.drop_duplicates(keep=keep), df.loc[~expected_mask])
+
+
 def test_drop_duplicates_inplace_depr():
     msg = "The inplace keyword in DataFrame.drop_duplicates is deprecated"
 
