@@ -2804,7 +2804,11 @@ class ArrowExtensionArray(
         array([False,  True, False, False,  True])
         """
         pa_type = self._pa_array.type
-        if pa.types.is_floating(pa_type) or pa.types.is_integer(pa_type):
+        if pa.types.is_integer(pa_type):
+            # GH#73188: default to_numpy() with NA infers float64, which cannot
+            # distinguish integers whose magnitude exceeds 2**53
+            values = self.to_numpy(dtype=self.dtype.numpy_dtype, na_value=0)
+        elif pa.types.is_floating(pa_type):
             values = self.to_numpy(na_value=0)
         elif pa.types.is_boolean(pa_type):
             values = self.to_numpy(na_value=False)
@@ -2814,7 +2818,7 @@ class ArrowExtensionArray(
             else:
                 pa_type = pa.int64()
             arr = self.astype(ArrowDtype(pa_type))
-            values = arr.to_numpy(na_value=0)
+            values = arr.to_numpy(dtype=arr.dtype.numpy_dtype, na_value=0)
         else:
             # factorize the values to avoid the performance penalty of
             # converting to object dtype

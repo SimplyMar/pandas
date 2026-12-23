@@ -284,6 +284,50 @@ class TestSeriesDropDuplicates:
         tm.assert_series_equal(result, expected)
 
 
+@pytest.mark.parametrize(
+    "values, dtype",
+    [
+        ([2**53, 2**53 + 1, None], "int64[pyarrow]"),
+        ([-(2**53), -(2**53 + 1), None], "int64[pyarrow]"),
+        ([2**53, 2**53 + 1, 2**53, None], "int64[pyarrow]"),
+        ([2**53, 2**53 + 1, None], "uint64[pyarrow]"),
+        ([2**64 - 1, 2**64 - 2, None], "uint64[pyarrow]"),
+        ([0, None, 0, 2**53 + 1], "int64[pyarrow]"),
+    ],
+)
+@pytest.mark.parametrize("keep", ["first", "last", False])
+def test_drop_duplicates_pyarrow_large_integers_with_na(values, dtype, keep):
+    # GH#73188 integers above 2**53 must stay distinct when NA is present
+    pytest.importorskip("pyarrow")
+    ser = pd.Series(values, dtype=dtype)
+    nullable_dtype = "UInt64" if dtype.startswith("uint") else "Int64"
+    expected_dup = pd.Series(values, dtype=nullable_dtype).duplicated(keep=keep)
+    tm.assert_series_equal(ser.duplicated(keep=keep), expected_dup)
+    tm.assert_series_equal(ser.drop_duplicates(keep=keep), ser[~expected_dup])
+
+
+def test_drop_duplicates_pyarrow_temporal_ns_with_na():
+    # GH#73188 timestamp/duration duplicated used the same integer conversion
+    pytest.importorskip("pyarrow")
+    ts = pd.Series(
+        [
+            pd.Timestamp("2020-01-01"),
+            pd.Timestamp("2020-01-01") + pd.Timedelta(1, unit="ns"),
+            pd.NaT,
+        ],
+        dtype="timestamp[ns][pyarrow]",
+    )
+    tm.assert_series_equal(ts.drop_duplicates(), ts)
+    tm.assert_series_equal(ts.duplicated(), pd.Series([False, False, False]))
+
+    td = pd.Series(
+        [pd.Timedelta(2**53, unit="ns"), pd.Timedelta(2**53 + 1, unit="ns"), pd.NaT],
+        dtype="duration[ns][pyarrow]",
+    )
+    tm.assert_series_equal(td.drop_duplicates(), td)
+    tm.assert_series_equal(td.duplicated(), pd.Series([False, False, False]))
+
+
 def test_drop_duplicates_inplace_depr():
     msg = "The inplace keyword in Series.drop_duplicates is deprecated"
 

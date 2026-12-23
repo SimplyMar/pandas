@@ -535,6 +535,32 @@ def test_drop_duplicates_with_empty_missing():
     tm.assert_frame_equal(result, expected)
 
 
+@pytest.mark.parametrize(
+    "values, dtype",
+    [
+        ([2**53, 2**53 + 1, None], "int64[pyarrow]"),
+        ([-(2**53), -(2**53 + 1), None], "int64[pyarrow]"),
+        ([2**53, 2**53 + 1, None], "uint64[pyarrow]"),
+        ([2**64 - 1, 2**64 - 2, None], "uint64[pyarrow]"),
+    ],
+)
+@pytest.mark.parametrize("keep", ["first", "last", False])
+def test_drop_duplicates_pyarrow_large_integers_with_na(values, dtype, keep):
+    # GH#73188 integers above 2**53 must stay distinct when NA is present
+    pytest.importorskip("pyarrow")
+    df = pd.DataFrame({"A": pd.Series(values, dtype=dtype)})
+    nullable_dtype = "UInt64" if dtype.startswith("uint") else "Int64"
+    expected_mask = pd.Series(values, dtype=nullable_dtype).duplicated(keep=keep)
+    tm.assert_series_equal(df.duplicated(keep=keep), expected_mask)
+    tm.assert_frame_equal(df.drop_duplicates(keep=keep), df.loc[~expected_mask])
+
+    df_multi = df.assign(B=1)
+    tm.assert_series_equal(df_multi.duplicated(keep=keep), expected_mask)
+    tm.assert_frame_equal(
+        df_multi.drop_duplicates(keep=keep), df_multi.loc[~expected_mask]
+    )
+
+
 def test_drop_duplicates_inplace_depr():
     msg = "The inplace keyword in DataFrame.drop_duplicates is deprecated"
 
